@@ -153,12 +153,11 @@ release_value() { helm -n "$NS" get values "$RELEASE" ${2:+--revision "$2"} -o j
 # Unauthenticated requests to the shared authentication service must get 401. Nodes
 # do not resolve *.svc.cluster.local, so ask the Service ClusterIP.
 check_auth_service() {
-  local hostport host port ip code
-  hostport="${IMLAB_AUTH_URL#http://}"; hostport="${hostport%%/*}"
-  host="${hostport%%:*}"; port="${hostport##*:}"
-  [[ "$host" =~ ^([^.]+)\.([^.]+)\.svc\.cluster\.local$ && "$port" =~ ^[0-9]+$ ]] \
+  local service namespace port ip code
+  [[ "$IMLAB_AUTH_URL" =~ ^http://([a-z0-9-]+)\.([a-z0-9-]+)\.svc\.cluster\.local:([0-9]+)/$ ]] \
     || die "IMLAB_AUTH_URL must be http://<service>.<namespace>.svc.cluster.local:<port>/"
-  ip="$(kubectl -n "${BASH_REMATCH[2]}" get service "${BASH_REMATCH[1]}" -o jsonpath='{.spec.clusterIP}')"
+  service="${BASH_REMATCH[1]}" namespace="${BASH_REMATCH[2]}" port="${BASH_REMATCH[3]}"
+  ip="$(kubectl -n "$namespace" get service "$service" -o jsonpath='{.spec.clusterIP}')"
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$ip:$port/" || true)"
   [[ "$code" == 401 ]] || die "shared authentication service answered $code without credentials (expected 401)"
   log "PASS  shared authentication service -> 401 without credentials"
