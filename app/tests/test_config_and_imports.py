@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import importlib
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from src.splunk_ao_langgraph_fsi_agent import observability
 from src.splunk_ao_langgraph_fsi_agent.config import Settings, get_settings
 from src.splunk_ao_langgraph_fsi_agent.prompt_profiles import resolve_supervisor_prompt
 
@@ -44,6 +46,104 @@ class SettingsTests(unittest.TestCase):
         with patch.dict(os.environ, invalid, clear=True):
             with self.assertRaisesRegex(ValueError, "APP_MODEL_PROVIDER"):
                 Settings.from_env()
+
+
+    def test_model_endpoint_scheme_and_host_rules(self) -> None:
+        accepted = [
+            "https://example.invalid/v1",
+            "http://gateway.ai-gateway.svc.cluster.local/v1",
+            "http://gateway.ai-gateway.svc.cluster.local:8080/v1",
+        ]
+        rejected = [
+            "http://example.invalid/v1",
+            "http://x.svc.cluster.local.evil.com/v1",
+            "http://x.ns.svc.cluster.local@evil.com/v1",
+            "http://evil.com/x.ns.svc.cluster.local",
+            "http://evil.com\\.ns.svc.cluster.local/v1",
+            "http://svc.cluster.local/v1",
+            "https:///v1",
+        ]
+        for url in accepted:
+            with self.subTest(url=url), patch.dict(os.environ, {**VALID_ENV, "APP_MODEL_BASE_URL": url}, clear=True):
+                self.assertEqual(Settings.from_env().app_model_base_url, url)
+        for url in rejected:
+            with self.subTest(url=url), patch.dict(os.environ, {**VALID_ENV, "APP_MODEL_BASE_URL": url}, clear=True):
+                with self.assertRaisesRegex(ValueError, "APP_MODEL_BASE_URL"):
+                    Settings.from_env()
+
+
+class InstrumentationSwitchTests(unittest.TestCase):
+    AO_ENV = {
+        "SPLUNK_AO_CONSOLE_URL": "https://console.example.invalid",
+        "SPLUNK_AO_API_URL": "https://api.example.invalid:8088",
+        "SPLUNK_AO_API_KEY": "test-only-ao-key",
+        "SPLUNK_AO_PROJECT": "test-project",
+        "SPLUNK_AO_AGENT_STREAM": "test-stream",
+    }
+
+    def run_python(self, code: str, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        base = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**base, "PYTHONDONTWRITEBYTECODE": "1", **environment},
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+
+    def test_none_never_loads_the_sdk(self) -> None:
+        code = (
+            "import sys, app\n"
+            "from src.splunk_ao_langgraph_fsi_agent.observability import start_session\n"
+            "assert start_session('custom', 'id') == []\n"
+            "print(sorted({m.split('.')[0] for m in sys.modules} & {'splunk_ao', 'galileo_core'}))"
+        )
+        result = self.run_python(code, {**VALID_ENV, "AO_INSTRUMENTATION": "none"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "[]")
+
+    def test_unset_is_direct_and_other_values_stop_the_app(self) -> None:
+        code = "import sys, app; print('splunk_ao' in sys.modules)"
+        result = self.run_python(code, VALID_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "True")
+        for value in ("gateway", ""):
+            with self.subTest(value=value):
+                result = self.run_python(code, {**VALID_ENV, "AO_INSTRUMENTATION": value})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("AO_INSTRUMENTATION must be", result.stderr)
+
+    def test_otlp_endpoint_override(self) -> None:
+        code = (
+            "from src.splunk_ao_langgraph_fsi_agent.observability import configure\n"
+            "configure()\n"
+            "from splunk_ao.deployment import StandaloneConfig\n"
+            "from splunk_ao.exporter.config import RoutingAttrs\n"
+            "from splunk_ao.exporter.standalone import build_standalone_exporter\n"
+            "routing = RoutingAttrs(project_name='p', agent_stream_name='s')\n"
+            "seen = {}\n"
+            "build_standalone_exporter(StandaloneConfig.from_env(), routing,"
+            " _exporter_factory=lambda **kwargs: seen.update(kwargs))\n"
+            "print(seen['endpoint'])\n"
+            "print(seen['headers'].get('Splunk-AO-API-Key'))"
+        )
+        override = "https://ingest.example.invalid:8081/otel/v1/traces"
+        for environment, expected in (
+            (self.AO_ENV, "https://api.example.invalid:8088/otel/v1/traces"),
+            ({**self.AO_ENV, "AO_OTLP_ENDPOINT": override}, override),
+        ):
+            with self.subTest(expected=expected):
+                result = self.run_python(code, environment)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[-2:], [expected, "test-only-ao-key"])
+
+    def test_ao_failure_does_not_stop_the_chat(self) -> None:
+        from splunk_ao import splunk_ao_context
+
+        with patch.dict(os.environ, {"AO_INSTRUMENTATION": "direct"}):
+            with patch.object(splunk_ao_context, "start_session", side_effect=RuntimeError("AO is down")):
+                self.assertEqual(observability.start_session("custom", "id"), [])
 
 
 class ImportSideEffectTests(unittest.TestCase):

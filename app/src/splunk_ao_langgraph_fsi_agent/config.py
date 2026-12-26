@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
+from urllib.parse import urlparse
+
+_CLUSTER_SERVICE_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}svc\.cluster\.local")
 
 
 def _required(name: str) -> str:
@@ -12,6 +16,18 @@ def _required(name: str) -> str:
     if not value or value == "ReplaceMe" or "在这里" in value or value == "<SECRET>":
         raise ValueError(f"Required environment variable {name} is missing or still a placeholder")
     return value
+
+
+def validated_model_base_url(value: str) -> str:
+    """Require HTTPS, except for plain HTTP to a Service inside the same cluster."""
+    base_url = value.strip().rstrip("/")
+    parsed = urlparse(base_url)
+    hostname = parsed.hostname or ""
+    if parsed.scheme == "https" and hostname:
+        return base_url
+    if parsed.scheme == "http" and _CLUSTER_SERVICE_HOST.fullmatch(hostname):
+        return base_url
+    raise ValueError("APP_MODEL_BASE_URL must use HTTPS, or HTTP to a *.svc.cluster.local Service")
 
 
 def _positive_float(name: str, default: str) -> float:
@@ -46,9 +62,7 @@ class Settings:
         provider = _required("APP_MODEL_PROVIDER")
         if provider not in {"vllm", "bailian"}:
             raise ValueError("APP_MODEL_PROVIDER must be either 'vllm' or 'bailian'")
-        base_url = _required("APP_MODEL_BASE_URL").rstrip("/")
-        if not base_url.startswith("https://"):
-            raise ValueError("APP_MODEL_BASE_URL must use HTTPS")
+        base_url = validated_model_base_url(_required("APP_MODEL_BASE_URL"))
         return cls(
             app_model_provider=provider,
             app_model_name=_required("APP_MODEL_NAME"),

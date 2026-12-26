@@ -1,0 +1,59 @@
+# IM Lab deployment (deploy/imlab). Copy to kup.conf.imlab and replace every ReplaceMe.
+# ACK uses kup.conf and ./kup instead; do not mix the two files.
+# Write plain literal values: some scripts read this file without a shell.
+
+DEPLOY_TARGET="imlab"
+
+# --- Cluster and public entry --------------------------------------------------
+# kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'
+# The scripts refuse to run when the current cluster has a different UID.
+IMLAB_CLUSTER_UID="ReplaceMe"
+# Namespace; also the Helm release name.
+IMLAB_NAMESPACE="multi-agent-bank"
+IMLAB_APP_HOST="ReplaceMe"
+IMLAB_INGRESS_CLASS="nginx"
+# Shared ingress-nginx controller Service (read only, for the NodePort).
+IMLAB_INGRESS_SERVICE="galileo/ingress-nginx-controller"
+# Shared Basic Auth service, owned by the Golden Demo. This project stores no password.
+IMLAB_AUTH_URL="http://sao-golden-auth.sao-golden.svc.cluster.local:8080/"
+# Optional: Golden Demo secrets_tool.py, lets 40-verify.sh test a login without showing it.
+IMLAB_AUTH_SECRETS_TOOL=""
+
+# --- Splunk AO instrumentation ---------------------------------------------------
+# none   (default) an ordinary AI application that Splunk AO cannot see.
+# direct           tracing with the splunk-ao SDK to the On-prem AO in this cluster.
+# Change it with: bash deploy/imlab/30-switch-instrumentation.sh none|direct
+IMLAB_AO_INSTRUMENTATION="none"
+# The remaining AO settings are only required for direct.
+IMLAB_AO_CONSOLE_URL="ReplaceMe"
+IMLAB_AO_API_URL="https://api.galileo.svc.cluster.local:8088"
+IMLAB_AO_OTLP_ENDPOINT="https://ingest-service.galileo.svc.cluster.local:8081/otel/v1/traces"
+IMLAB_AO_CA_CONFIGMAP="galileo/galileo-internal-ca-cert"
+IMLAB_AO_API_KEY="ReplaceMe"
+IMLAB_AO_PROJECT="multi-agent-bank"
+IMLAB_AO_AGENT_STREAM="direct-sdk"
+
+# --- Image (same registry and repository as ACK) -----------------------------------
+GALILEO_SOURCE_URL="https://github.com/highopes/galileo-demo"
+GALILEO_SOURCE_COMMIT="ReplaceMe"
+# <registry>/<repository>@sha256:<digest>; tags are not accepted.
+GALILEO_IMAGE_REF="ReplaceMe"
+GALILEO_REGISTRY_SERVER="ReplaceMe"
+GALILEO_REGISTRY_USERNAME="ReplaceMe"
+GALILEO_REGISTRY_PASSWORD="ReplaceMe"
+
+# --- Model, retrieval and prompt (same keys as kup.conf) -----------------------------
+GALILEO_APP_MODEL_PROVIDER="bailian"
+GALILEO_APP_MODEL_NAME="qwen3.7-flash"
+# HTTPS, or HTTP to a Service in this cluster (http://<name>.<namespace>.svc.cluster.local/...).
+GALILEO_APP_MODEL_BASE_URL="ReplaceMe"
+GALILEO_APP_MODEL_API_KEY="ReplaceMe"
+GALILEO_MODEL_REQUEST_TIMEOUT="120"
+GALILEO_MODEL_MAX_RETRIES="2"
+GALILEO_PINECONE_API_KEY="ReplaceMe"
+GALILEO_PINECONE_INDEX_NAME="credit-card-information-qwen-demo"
+GALILEO_PINECONE_NAMESPACE="bank-docs"
+GALILEO_PINECONE_TEXT_FIELD="chunk_text"
+# Initial prompt. Later changes: bash deploy/imlab/50-switch-prompt.sh
+GALILEO_SUPERVISOR_PROMPT_PROFILE="baseline"
+GALILEO_BASELINE_PROMPT_VARIANT="qwen"

@@ -1,0 +1,150 @@
+{{- $direct := include "bank.direct" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "bank.labels" . | nindent 4 }}
+  annotations:
+    multi-agent-bank/source: {{ .Values.source.url | quote }}
+    multi-agent-bank/source-revision: {{ .Values.source.commit | quote }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "bank.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bank.selector" . | nindent 8 }}
+      annotations:
+        multi-agent-bank/config-checksum: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        multi-agent-bank/secrets-version: {{ .Values.secretsVersion | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: {{ default (printf "%s-registry" .Release.Name) .Values.image.pullSecretName }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if $direct }}
+      initContainers:
+        - name: ca-bundle
+          image: {{ include "bank.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /ao-ca/ca.crt > /ca-bundle/ca-bundle.crt"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: ao-ca
+              mountPath: /ao-ca
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /ca-bundle
+      {{- end }}
+      containers:
+        - name: banking-chatbot
+          image: {{ include "bank.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-config
+            - secretRef:
+                name: {{ default (printf "%s-runtime" .Release.Name) .Values.runtimeSecretName }}
+          env:
+            - name: HOME
+              value: /home/app
+            - name: SUPERVISOR_PROMPT_PROFILE_FILE
+              value: /etc/banking-prompt/SUPERVISOR_PROMPT_PROFILE
+            - name: SUPERVISOR_PROMPT_CUSTOM_FILE
+              value: /etc/banking-prompt/SUPERVISOR_PROMPT_CUSTOM
+            {{- if $direct }}
+            - name: SPLUNK_AO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default (printf "%s-ao" .Release.Name) .Values.ao.secretName }}
+                  key: SPLUNK_AO_API_KEY
+            - name: SSL_CERT_FILE
+              value: /ca-bundle/ca-bundle.crt
+            - name: REQUESTS_CA_BUNDLE
+              value: /ca-bundle/ca-bundle.crt
+            {{- end }}
+          volumeMounts:
+            - name: supervisor-prompt
+              mountPath: /etc/banking-prompt
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/app
+            - name: chainlit-files
+              mountPath: /opt/banking-demo/.files
+            {{- if $direct }}
+            - name: ca-bundle
+              mountPath: /ca-bundle
+              readOnly: true
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+          terminationMessagePolicy: FallbackToLogsOnError
+      volumes:
+        - name: supervisor-prompt
+          configMap:
+            name: {{ default (printf "%s-prompt" .Release.Name) .Values.promptConfigMapName }}
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: chainlit-files
+          emptyDir: {}
+        {{- if $direct }}
+        - name: ao-ca
+          configMap:
+            name: {{ .Values.ao.caConfigMapName }}
+        - name: ca-bundle
+          emptyDir: {}
+        {{- end }}
+      terminationGracePeriodSeconds: 30

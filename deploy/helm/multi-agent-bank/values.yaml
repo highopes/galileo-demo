@@ -1,0 +1,73 @@
+# Generic defaults only. deploy/imlab/20-deploy.sh supplies the environment values
+# from kup.conf.imlab. Credentials are never Helm values: the templates reference
+# Secrets created by deploy/imlab/10-prepare-namespace.sh by name.
+
+# Conversation state lives in the process, so run one replica at most.
+replicaCount: 1
+
+image:
+  repository: ""
+  # Required, sha256:<64 hex>. Tags are not accepted.
+  digest: ""
+  pullPolicy: IfNotPresent
+  # Default <release>-registry.
+  pullSecretName: ""
+
+source:
+  url: https://github.com/highopes/galileo-demo
+  commit: ""
+
+# none: the Pod gets no Splunk AO variable, key or CA. direct: SDK tracing.
+instrumentation: none
+
+# Used only when instrumentation is "direct".
+ao:
+  consoleUrl: ""
+  apiUrl: ""
+  otlpEndpoint: ""
+  project: ""
+  agentStream: ""
+  # Secret with key SPLUNK_AO_API_KEY; default <release>-ao.
+  secretName: ""
+  caConfigMapName: ao-internal-ca
+
+model:
+  provider: bailian
+  name: ""
+  baseUrl: ""
+  requestTimeout: "120"
+  maxRetries: "2"
+
+pinecone:
+  indexName: ""
+  namespace: bank-docs
+  textField: chunk_text
+
+# Secret with keys APP_MODEL_API_KEY and PINECONE_API_KEY; default <release>-runtime.
+runtimeSecretName: ""
+# Changes when a referenced Secret changes, so that the Pod is replaced.
+secretsVersion: ""
+
+# Supervisor prompt ConfigMap; default <release>-prompt. It is created by
+# 10-prepare-namespace.sh and is not part of the release, so upgrades, rollbacks and
+# instrumentation switches keep the prompt that is currently selected.
+promptConfigMapName: ""
+
+ingress:
+  className: nginx
+  host: ""
+  # Required. External authentication service asked before every request. The
+  # shared ingress-nginx cannot use "auth-type: basic" (read-only file system).
+  authUrl: ""
+  # Default <release>-tls.
+  tlsSecretName: ""
+  # Chainlit keeps one WebSocket per chat; long answers must not time out.
+  proxyTimeoutSeconds: 3600
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi

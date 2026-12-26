@@ -5,8 +5,9 @@ A tool for retrieving information from the Pinecone vector database.
 from langchain.tools import BaseTool
 from pinecone import Pinecone
 from pydantic import BaseModel, Field, PrivateAttr
-from splunk_ao import log
 from typing_extensions import override
+
+from ..observability import retriever_span
 
 
 class RetrievalInput(BaseModel):
@@ -43,7 +44,7 @@ class PineconeRetrievalTool(BaseTool):
         self._text_field = text_field
 
     @override
-    @log(span_type="retriever")
+    @retriever_span
     def _run(self, query: str, k: int = 3) -> str:
         """Execute the retrieval"""
         try:

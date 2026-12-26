@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from src.splunk_ao_langgraph_fsi_agent.config import validated_model_base_url  # noqa: E402
+
 
 class PreflightError(RuntimeError):
     """A sanitized preflight failure."""
@@ -74,11 +77,10 @@ def require_env(name: str) -> str:
 
 
 def normalized_base_url(value: str) -> str:
-    base_url = value.rstrip("/")
-    parsed = urllib.parse.urlparse(base_url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise ConfigurationFailure("Model base URL must be a valid HTTPS URL")
-    return base_url
+    try:
+        return validated_model_base_url(value)
+    except ValueError as exc:
+        raise ConfigurationFailure(str(exc)) from exc
 
 
 def sanitize(message: str, secrets: list[str]) -> str:
@@ -92,15 +94,15 @@ def sanitize(message: str, secrets: list[str]) -> str:
 def tls_dns_check(provider: Provider, timeout: float) -> None:
     parsed = urllib.parse.urlparse(provider.base_url)
     assert parsed.hostname
-    port = parsed.port or 443
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
         addresses = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
         if not addresses:
             raise OSError("DNS returned no addresses")
-        context = ssl.create_default_context()
         with socket.create_connection((parsed.hostname, port), timeout=timeout) as sock:
-            with context.wrap_socket(sock, server_hostname=parsed.hostname):
-                pass
+            if parsed.scheme == "https":
+                with ssl.create_default_context().wrap_socket(sock, server_hostname=parsed.hostname):
+                    pass
     except (OSError, ssl.SSLError) as exc:
         raise ConfigurationFailure(
             f"{provider.name} DNS/TLS/connectivity check failed: {type(exc).__name__}: {exc}"
@@ -364,7 +366,7 @@ def parse_args() -> argparse.Namespace:
     root_default = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=root_default)
-    parser.add_argument("--config", type=Path, help="private kup.conf; defaults to ROOT/kup.conf")
+    parser.add_argument("--config", type=Path, help="private config; defaults to $KUP_CONFIG or ROOT/kup.conf")
     return parser.parse_args()
 
 
@@ -372,7 +374,7 @@ def main() -> int:
     args = parse_args()
     root = args.root.resolve()
     try:
-        load_env_file(args.config or root / "kup.conf")
+        load_env_file(args.config or Path(os.getenv("KUP_CONFIG", root / "kup.conf")))
         timeout = float(os.getenv("GALILEO_MODEL_REQUEST_TIMEOUT", "120"))
         max_retries = int(os.getenv("GALILEO_MODEL_MAX_RETRIES", "2"))
         provider = provider_from_env()

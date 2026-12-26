@@ -45,8 +45,8 @@ else
   kctl=(kubectl --context "$KUBE_CONTEXT")
 fi
 
-configmap_name="splunk-ao-banking-qwen-config"
-deployment_name="splunk-ao-banking-qwen"
+configmap_name="${PROMPT_CONFIGMAP:-splunk-ao-banking-qwen-config}"
+deployment_name="${PROMPT_DEPLOYMENT:-splunk-ao-banking-qwen}"
 
 resolve_state() {
   "${kctl[@]}" -n "$KUBE_NAMESPACE" exec "deployment/$deployment_name" -- \

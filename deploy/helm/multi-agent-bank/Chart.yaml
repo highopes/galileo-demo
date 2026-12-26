@@ -1,0 +1,9 @@
+apiVersion: v2
+name: multi-agent-bank
+description: >-
+  Multi-agent banking chatbot (Chainlit + LangGraph) for the IM Lab cluster.
+  Splunk AO instrumentation is optional and off by default.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/highopes/galileo-demo

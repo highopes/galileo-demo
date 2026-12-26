@@ -1,8 +1,7 @@
 """
-A demo Financial Services Agent using Chainlit and LangGraph, with Splunk AO as the evaluation platform.
+A demo Financial Services Agent using Chainlit and LangGraph, with optional Splunk AO instrumentation.
 """
 
-from datetime import datetime
 from typing import Any
 
 import chainlit as cl
@@ -11,15 +10,15 @@ from langchain.schema.runnable.config import RunnableConfig
 from langchain_core.callbacks import Callbacks
 from langchain_core.messages import AIMessage, HumanMessage
 
-from splunk_ao import splunk_ao_context
-from splunk_ao.handlers.langchain import SplunkAOAsyncCallback
-
 # Load environment variables from .env file
 load_dotenv()
 
 from src.splunk_ao_langgraph_fsi_agent.agents.supervisor_agent import create_supervisor_agent  # noqa: E402
 from src.splunk_ao_langgraph_fsi_agent.config import get_settings  # noqa: E402
+from src.splunk_ao_langgraph_fsi_agent.observability import configure, start_session  # noqa: E402
 from src.splunk_ao_langgraph_fsi_agent.prompt_profiles import resolve_supervisor_prompt  # noqa: E402
+
+print(f"Splunk AO instrumentation: {configure()}")
 
 
 @cl.on_chat_start
@@ -35,39 +34,10 @@ async def on_chat_start() -> None:
     supervisor_agent = create_supervisor_agent(prompt_profile)
     cl.user_session.set("supervisor_agent", supervisor_agent)
     cl.user_session.set("supervisor_prompt_profile", prompt_profile)
-    create_splunk_ao_session(prompt_profile)
+    cl.user_session.set("callbacks", start_session(prompt_profile, cl.context.session.id))
 
     # Send a welcome message to the user
     await cl.Message(content="Welcome to the Brahe Bank assistant! How can I help you today?").send()
-
-
-def create_splunk_ao_session(prompt_profile: str):
-    """
-    Create a new Splunk AO session for tracking user interactions.
-
-    This session is then stored in the Chainlit user session for later use.
-    """
-    try:
-        # Start Splunk AO session with unique session name
-        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        session_name = f"FSI Agent [{prompt_profile}] - {current_time}"
-        splunk_ao_context.start_session(name=session_name, external_id=cl.context.session.id)
-
-        # Create the callback. This needs to be created in the same thread as the session
-        # so that it uses the same session context.
-        splunk_ao_callback = SplunkAOAsyncCallback()
-        cl.user_session.set("splunk_ao_callback", splunk_ao_callback)
-
-        # Store session info in user session for later use
-        cl.user_session.set("splunk_ao_session_started", True)
-        cl.user_session.set("session_name", session_name)
-
-        print(f"✅ Splunk AO session started: {session_name}")
-
-    except Exception as e:
-        print(f"❌ Failed to start Splunk AO session: {str(e)}")
-        # Continue without Splunk AO rather than failing completely
-        cl.user_session.set("splunk_ao_session_started", False)
 
 
 @cl.on_message
@@ -92,13 +62,8 @@ async def main(msg: cl.Message) -> None:
     # Build the messages dictionary with the user's message
     messages: dict[str, Any] = {"messages": [HumanMessage(content=msg.content)]}
 
-    # Create a callback handler to log the response to Splunk AO
-    callbacks: Callbacks = []
-    if cl.user_session.get("splunk_ao_session_started", False):
-        splunk_ao_callback = cl.user_session.get("splunk_ao_callback")
-        callbacks: Callbacks = [splunk_ao_callback]  # type: ignore
-    else:
-        print("Splunk AO session not started, using default callbacks.")
+    # Empty unless Splunk AO instrumentation is enabled and its session started
+    callbacks: Callbacks = cl.user_session.get("callbacks") or []
 
     # Set up the config for the streaming response
     runnable_config = RunnableConfig(callbacks=callbacks, **config)

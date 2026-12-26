@@ -5,6 +5,8 @@
 .env.*
 runtime/
 kup.conf
+kup.conf.*
+.work/
 upstream/
 app/.venv/
 app/tests/

@@ -3,11 +3,17 @@
 
 # Private Galileo/ACK configuration and credentials.
 kup.conf
+kup.conf.*
+!kup.conf.example
+!kup.conf.imlab.example
 kubeconfig
 kubeconfig.*
 
 # Rendered manifests and temporary prompt patches.
 runtime/
+
+# IM Lab deployment logs and scratch files.
+.work/
 
 # Local application environments and logs.
 .env
