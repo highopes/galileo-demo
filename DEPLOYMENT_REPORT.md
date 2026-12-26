@@ -1,5 +1,8 @@
 # 从 Splunk 官方单机 Demo 到 ACK 第一次安装
 
+> 适用环境：**ACK**。安装到 IM Lab 集群见
+> [documentation/IMLAB_DEPLOYMENT.md](documentation/IMLAB_DEPLOYMENT.md)，两个环境的差异见 [README.md](README.md)。
+
 本文是一份实施指南，目标环境是：**ACK 已经存在，但从未安装过 Multi-Agent Banking Chatbot**。
 
 最终结果是：
@@ -9,7 +12,7 @@
 - 源码被制作成可追溯的 `linux/amd64` 非 root 镜像并推送到 ACK 可访问的 registry；
 - ACK 中第一次创建 Galileo namespace、Secret、ConfigMap、Deployment 和 ClusterIP Service；
 - 应用通过 image、rollout、跨 namespace HTTP、prompt、模型、Pinecone 和 Splunk AO 连通性验收；
-- 后续演示按 [README.md](README.md) 操作。
+- 后续演示按 [documentation/ACK_DEMO.md](documentation/ACK_DEMO.md) 操作。
 
 本文不负责创建、销毁、升级或日常维护 ACK。VPC、ACK、Worker、Cilium、Hubble、Tetragon、Timescape、
 测试 workload，以及自动安装整套 ACK 和全部应用（包括本应用），统一由
@@ -181,7 +184,8 @@ diff -ru \
 - image 使用不可变 digest；
 - source commit 写入 Deployment annotation；
 - prompt 通过 projected ConfigMap 热加载；
-- Service 为 ClusterIP，不创建公网入口。
+- Service 为 ClusterIP，不创建公网入口；
+- ACK manifest 不设置 `AO_INSTRUMENTATION`，应用保持 Splunk AO SDK 插桩（开关说明见 [README.md](README.md)）。
 
 ## 6. 创建唯一私有配置
 
@@ -536,7 +540,8 @@ Recommend me a good book.
 然后在配置对应的同一 Splunk AO/Galileo 后端确认 Session/Trace 已到达。不要因为两个 Console 都能登录就
 在错误后端寻找数据。
 
-完整六提示词演示、讲解话术和 baseline -> improved 流程见 [README.md](README.md)。
+完整六提示词演示、讲解话术和 baseline -> improved 流程见
+[documentation/ACK_DEMO.md](documentation/ACK_DEMO.md)。
 
 ## 16. 首次安装完成后的职责移交
 
@@ -544,7 +549,7 @@ Recommend me a good book.
 
 | 后续工作 | Authority |
 |---|---|
-| Chainlit Demo 1、六个提示词、prompt 修复演示 | 本仓库 [README.md](README.md) |
+| Chainlit Demo 1、六个提示词、prompt 修复演示 | 本仓库 [documentation/ACK_DEMO.md](documentation/ACK_DEMO.md) |
 | 重新构建 Galileo 应用镜像 | 本仓库 `scripts/build_push.sh` |
 | 只刷新 Galileo 应用配置/镜像 | 两仓库兼容的 `./kup --galileo-only` |
 | ACK 日常状态、节点、CNI、Hubble、Tetragon、Timescape | [alicloud-ack-byocni](https://github.com/highopes/alicloud-ack-byocni) |
