@@ -48,7 +48,9 @@ GALILEO_APP_MODEL_NAME="qwen3.7-flash"
 # HTTPS, or HTTP to a Service in this cluster (http://<name>.<namespace>.svc.cluster.local/...).
 GALILEO_APP_MODEL_BASE_URL="ReplaceMe"
 GALILEO_APP_MODEL_API_KEY="ReplaceMe"
-GALILEO_MODEL_REQUEST_TIMEOUT="120"
+# Seconds per model call. qwen3.7-flash sometimes keeps reasoning without finishing; a
+# retry usually answers quickly, and normal calls took up to 46 seconds.
+GALILEO_MODEL_REQUEST_TIMEOUT="60"
 GALILEO_MODEL_MAX_RETRIES="2"
 GALILEO_PINECONE_API_KEY="ReplaceMe"
 GALILEO_PINECONE_INDEX_NAME="credit-card-information-qwen-demo"
