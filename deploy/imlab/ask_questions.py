@@ -73,7 +73,9 @@ async def main() -> int:
     for number, question in enumerate(questions, 1):
         print(f"[{number}] {question}")
         for attempt in range(1, ATTEMPTS + 1):
-            answer, calls, session_seconds, total_seconds = await ask(question, profile)
+            # The SDK keeps the current trace in the async context. A task per question
+            # isolates it, as Chainlit does per message; otherwise only the first is traced.
+            answer, calls, session_seconds, total_seconds = await asyncio.create_task(ask(question, profile))
             issue = problem(question, answer, calls, profile)
             verdict = f"unexpected: {issue}" if issue else "ok"
             print(f"    calls:  {' -> '.join(calls) or 'none'}")
