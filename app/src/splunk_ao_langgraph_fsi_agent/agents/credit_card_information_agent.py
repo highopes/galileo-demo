@@ -10,16 +10,17 @@ from ..llm import create_chat_model
 from ..tools.pinecone_retrieval_tool import PineconeRetrievalTool
 
 
-def create_credit_card_information_agent() -> CompiledGraph:
+def create_credit_card_information_agent(session_id: str | None = None) -> CompiledGraph:
     """
     Create an agent that can help with inquires about the available credit card options from the Brahe Bank.
 
+    param session_id: The chat session, sent to an AI gateway when APP_MODEL_GATEWAY_HEADERS is true.
     returns: A compiled graph for this agent.
     """
 
     settings = get_settings()
     agent = create_react_agent(
-        model=create_chat_model("Credit Card Agent", settings),
+        model=create_chat_model("Credit Card Agent", settings, agent_name="credit-card-agent", session_id=session_id),
         tools=[
             PineconeRetrievalTool(
                 index_name=settings.pinecone_index_name,

@@ -47,6 +47,9 @@ load_settings() {
     GALILEO_PINECONE_TEXT_FIELD GALILEO_SUPERVISOR_PROMPT_PROFILE GALILEO_BASELINE_PROMPT_VARIANT
   [[ "$GALILEO_IMAGE_REF" =~ ^${GALILEO_REGISTRY_SERVER//./\\.}/[^@:]+@sha256:[0-9a-f]{64}$ ]] \
     || die "GALILEO_IMAGE_REF must be <GALILEO_REGISTRY_SERVER>/<repository>@sha256:<digest>; tags are not accepted"
+  # Optional, so that configuration files from before the setting keep working.
+  GATEWAY_HEADERS="${IMLAB_MODEL_GATEWAY_HEADERS:-false}"
+  [[ "$GATEWAY_HEADERS" =~ ^(true|false)$ ]] || die "IMLAB_MODEL_GATEWAY_HEADERS must be true or false"
   [[ "$IMLAB_INGRESS_SERVICE" == */* ]] || die "IMLAB_INGRESS_SERVICE must be <namespace>/<service>"
 
   NS="$IMLAB_NAMESPACE"
@@ -127,7 +130,7 @@ deploy_release() { # REPLICAS
     && secrets_version+="-$(kc get secret "$RELEASE-ao" -o jsonpath='{.metadata.resourceVersion}')"
   log "helm upgrade --install $RELEASE (instrumentation $MODE, replicas $1)"
   jq -n \
-    --argjson replicas "$1" --arg mode "$MODE" --arg image "${GALILEO_IMAGE_REF%@*}" --arg digest "${GALILEO_IMAGE_REF#*@}" \
+    --argjson replicas "$1" --argjson headers "$GATEWAY_HEADERS" --arg mode "$MODE" --arg image "${GALILEO_IMAGE_REF%@*}" --arg digest "${GALILEO_IMAGE_REF#*@}" \
     --arg url "$GALILEO_SOURCE_URL" --arg commit "$GALILEO_SOURCE_COMMIT" --arg secrets "$secrets_version" \
     --arg provider "$GALILEO_APP_MODEL_PROVIDER" --arg model "$GALILEO_APP_MODEL_NAME" --arg base "$GALILEO_APP_MODEL_BASE_URL" \
     --arg timeout "$GALILEO_MODEL_REQUEST_TIMEOUT" --arg retries "$GALILEO_MODEL_MAX_RETRIES" \
@@ -137,7 +140,8 @@ deploy_release() { # REPLICAS
     --arg project "${IMLAB_AO_PROJECT:-}" --arg stream "${IMLAB_AO_AGENT_STREAM:-}" '
     {replicaCount: $replicas, instrumentation: $mode, image: {repository: $image, digest: $digest},
      source: {url: $url, commit: $commit}, secretsVersion: $secrets,
-     model: {provider: $provider, name: $model, baseUrl: $base, requestTimeout: $timeout, maxRetries: $retries},
+     model: {provider: $provider, name: $model, baseUrl: $base, requestTimeout: $timeout, maxRetries: $retries,
+             gatewayHeaders: $headers},
      pinecone: {indexName: $index, namespace: $pns, textField: $field},
      ingress: {className: $class, host: $host, authUrl: $auth}}
     + (if $mode == "direct" then {ao: {consoleUrl: $console, apiUrl: $api, otlpEndpoint: $otlp,

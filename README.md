@@ -15,7 +15,8 @@
 | 私有配置文件 | `kup.conf` | `kup.conf.imlab` |
 | 访问方式 | `kubectl port-forward` | 公网 HTTPS + Basic Auth（与 Golden Demo 共用认证服务） |
 | 切换 prompt | `./scripts/switch_prompt.sh` | `bash deploy/imlab/50-switch-prompt.sh` |
-| 模型、Pinecone 数据 | 百炼 `qwen3.7-flash`，同一个 Pinecone index | 与 ACK 相同 |
+| 模型 | 直连百炼 `qwen3.7-flash` | 经 AI Gateway 使用 OpenAI `gpt-6-luna`，可切回直连百炼 |
+| Pinecone 数据 | 直连，同一个 index | 与 ACK 相同 |
 
 两套命令不要混用。`./kup` 会拒绝 `kup.conf.imlab`，`deploy/imlab/` 的脚本会拒绝不是 IM Lab 的集群。
 
@@ -33,7 +34,9 @@
 - **ACK**：不设置这个变量，保持插桩。
 - **IM Lab**：默认 `none`。用 `bash deploy/imlab/30-switch-instrumentation.sh none|direct` 切换，不要手工改环境变量。
 
-模型端点 `APP_MODEL_BASE_URL` 与插桩开关互相独立。它必须是 HTTPS；唯一的例外是集群内的 Service 地址（主机名以 `.svc.cluster.local` 结尾）可以用 HTTP，为将来接入集群内的 AI Gateway 预留。
+模型端点 `APP_MODEL_BASE_URL` 与插桩开关互相独立。它必须是 HTTPS；唯一的例外是集群内的 Service 地址（主机名以 `.svc.cluster.local` 结尾）可以用 HTTP，用于集群内的 AI Gateway，见 [IMLAB_DEPLOYMENT.md 第 11 节](documentation/IMLAB_DEPLOYMENT.md#11-接入-ai-gatewaycpa)。
+
+经 AI Gateway 时，`APP_MODEL_GATEWAY_HEADERS=true` 让应用在模型请求中带上会话 ID 和 Agent 名。默认 `false`，不发送额外请求头，ACK 不需要设置。
 
 ## 我要做什么
 

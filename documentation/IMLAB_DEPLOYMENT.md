@@ -22,7 +22,8 @@
       ├─ 每个请求先问 auth-url → Golden Demo 的认证服务 sao-golden-auth（只使用，不修改）
       └─ 命名空间 multi-agent-bank
            Ingress（自签 TLS）→ Service → Deployment（1 副本，Chainlit :8000）
-                                            ├─→ 百炼 qwen3.7-flash
+                                            ├─→ 模型：AI Gateway（CPA）→ OpenAI gpt-6-luna；
+                                            │        或直连百炼 qwen3.7-flash
                                             ├─→ Pinecone（只读，与 ACK 使用同一个 index）
                                             └─→ 仅 direct 模式：AO 内部服务
                                                  api:8088（管理调用）、ingest-service:8081（Trace 写入）
@@ -121,7 +122,7 @@ bash deploy/imlab/30-switch-instrumentation.sh none       # 恢复默认
 | --- | --- |
 | Trace 走 `ingest-service`，管理调用走 `api` | 与 AO 的正式路由一致。`splunk-ao` 0.4.0 只有一个 API 地址，所以应用用 `AO_OTLP_ENDPOINT` 覆盖写入地址。它依赖 SDK 的内部实现，**升级 SDK 时要复核**，单元测试会检查 |
 | retriever span 的输出为空 | SDK 0.4.0 总是附带一个空的脱敏字段，On-prem 因此清空显示。检索到的文本在它的父级 `pinecone_retrieval` tool span 中可以看到 |
-| 有 Token，没有成本 | AO 没有给出 `qwen3.7-flash` 的成本 |
+| 使用千问时有 Token，没有成本 | AO 没有给出 `qwen3.7-flash` 的成本 |
 | AO 不可达 | 每个新聊天多等约 5 秒，之后正常回答，只是没有 Trace |
 
 SDK 不会报告写入失败。要确认 Trace 已写入，请看 AO 的日志（只读），应有来自本应用 Pod IP 的 `POST /otel/v1/traces 200`：
@@ -136,8 +137,10 @@ kubectl -n galileo logs deploy/ingest-service --since=10m | grep '/otel/v1/trace
 ```bash
 bash deploy/imlab/50-switch-prompt.sh status
 bash deploy/imlab/50-switch-prompt.sh improved
-bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-qwen.txt    # 约定的初始状态
+bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-openai.txt    # 约定的初始状态
 ```
+
+初始 prompt 要与模型匹配：`gpt-6-luna` 用 `supervisor-baseline-openai.txt`，千问用 `supervisor-baseline-qwen.txt`。用错时，`gpt-6-luna` 会连信用卡问题也一起拒答。
 
 Pod 不会重启。新 prompt 只对新聊天生效，请刷新页面或点击 **New Chat**。
 
@@ -176,7 +179,8 @@ bash deploy/imlab/90-rollback.sh <revision>   # 指定版本
 
 | 要换什么 | 步骤 |
 | --- | --- |
-| 百炼、Pinecone 的 Key | 修改 `kup.conf.imlab`，运行 `10-prepare-namespace.sh`，再运行 `20-deploy.sh`。Secret 变化会自动替换 Pod |
+| 模型 Key | 经 AI Gateway 时，上游 Key 在网关中更换，本应用不用动；网关发给本应用的 Key 更换后，按第 11 节重新运行切换命令 |
+| Pinecone 的 Key；直连时的模型 Key | 修改 `kup.conf.imlab`，运行 `10-prepare-namespace.sh`，再运行 `20-deploy.sh`。Secret 变化会自动替换 Pod |
 | 镜像仓库密码 | 修改 `kup.conf.imlab`，运行 `10-prepare-namespace.sh`。构建机的 `kup.conf` 也要改 |
 | AO API Key | 与 Golden Demo 共用。**轮换时两个应用都要更新**。本应用修改 `IMLAB_AO_API_KEY`；如果当前是 `direct`，再运行 `10-prepare-namespace.sh` 和 `20-deploy.sh` |
 | Basic Auth 密码 | 在 Golden Demo 中修改，本项目不需要做任何事 |
@@ -192,12 +196,12 @@ bash deploy/imlab/90-rollback.sh <revision>   # 指定版本
 | 账号正确仍反复要求密码，或所有请求都返回 5xx | 检查 Golden 的认证服务：`kubectl -n sao-golden get deployment,service sao-golden-auth`（只读） |
 | 脚本报告 `not the IM Lab cluster` | 当前 `kubectl` 指向了其他集群，或 `IMLAB_CLUSTER_UID` 填错 |
 | `ImagePullBackOff` | 检查镜像仓库凭据和 digest。不要临时换用其他镜像仓库 |
-| 回答很慢，超过 1 分钟 | 多半是模型思考过久，见下文 |
+| 回答很慢，超过 1 分钟 | 使用千问时，多半是模型思考过久，见下文 |
 | 第一次回答是编造的，或该答却拒答 | 模型偶尔会跳过工具或漏掉结果。新开聊天再问一次；`40-verify.sh --chat` 也会重试一次 |
 | 追问时不记得上一句 | 这个应用没有启用对话记忆，每个问题独立处理。请把问题说完整 |
 | `direct` 模式没有 Trace | 按第 4 节查看 `ingest-service` 日志；运行 `40-verify.sh` 检查内部地址和 CA |
 
-**模型思考过久**：`qwen3.7-flash` 默认先思考再回答，supervisor 收尾时可能生成几千个思考 token，偶尔停不下来。端点本身响应正常。IM Lab 把 `GALILEO_MODEL_REQUEST_TIMEOUT` 设为 60 秒，超时后自动重试；连续超时时，一个问题可能需要 2～3 分钟。不要用关闭思考来提速：实测关闭后模型不再查资料，会编造信用卡权益和利率。
+**模型思考过久**（只在使用千问时出现）：`qwen3.7-flash` 默认先思考再回答，supervisor 收尾时可能生成几千个思考 token，偶尔停不下来。端点本身响应正常。IM Lab 把 `GALILEO_MODEL_REQUEST_TIMEOUT` 设为 60 秒，超时后自动重试；连续超时时，一个问题可能需要 2～3 分钟。不要用关闭思考来提速：实测关闭后模型不再查资料，会编造信用卡权益和利率。
 
 ## 10. 卸载
 
@@ -212,6 +216,21 @@ kubectl delete namespace multi-agent-bank
 
 反过来，**卸载 Golden Demo 会使本应用无法访问**。需要先为本应用准备自己的认证服务，并修改 `IMLAB_AUTH_URL`。
 
-## 11. 将来的 AI Gateway（规划中）
+## 11. 接入 AI Gateway（CPA）
 
-AI Gateway 尚未安装，也没有选型。它的接入点是模型端点：把 `GALILEO_APP_MODEL_BASE_URL` 改为网关地址，然后运行 `20-deploy.sh`。集群内的网关可以使用 `http://<service>.<namespace>.svc.cluster.local/...`，应用不需要重新构建。它与第 4 节的插桩开关互相独立，两者可以任意组合。
+模型请求经过集群内的 AI Gateway，上游 Key 只保存在网关中。网关的安装和切换脚本在 [cpa-sao](https://github.com/highopes/cpa-sao) 仓库，两份工作副本在同一个节点上：
+
+```bash
+cd /root/<CPA_WORKDIR>
+bash deploy/scripts/50-connect-bank.sh /root/<WORKDIR> status
+bash deploy/scripts/50-connect-bank.sh /root/<WORKDIR> gateway --headers    # 经网关，使用 OpenAI gpt-6-luna
+bash deploy/scripts/50-connect-bank.sh /root/<WORKDIR> upstream             # 恢复直连百炼 qwen3.7-flash
+```
+
+- 一条命令同时切换地址、Key、模型和匹配的初始 prompt，并写回 `kup.conf.imlab`。**会替换 Pod，打开的聊天会丢失，prompt 恢复为初始状态**。
+- Pinecone 保持直连。它是业务数据服务，不是模型。
+- `--headers` 打开下面的开关。
+
+**会话请求头**：`IMLAB_MODEL_GATEWAY_HEADERS="true"` 时，应用在每个模型请求中带上 `X-Session-ID`（聊天的会话 ID）和 `X-Agent-Id`（发出请求的 Agent 名），网关据此把请求归到同一个会话和正确的 Agent。对应的环境变量是 `APP_MODEL_GATEWAY_HEADERS`，默认 `false`，不发送任何额外请求头；ACK 不设置它，行为不变。直连模型厂商时保持关闭。
+
+**与直接插桩的关系**：第 4 节的 `direct` 会在应用内记录 Trace。网关启用观测插件后，两处同时打开会重复记录同一段对话，切换到 `direct` 前要先在网关中关闭对本应用的观测。

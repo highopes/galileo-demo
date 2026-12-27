@@ -43,11 +43,15 @@ GALILEO_REGISTRY_USERNAME="ReplaceMe"
 GALILEO_REGISTRY_PASSWORD="ReplaceMe"
 
 # --- Model, retrieval and prompt (same keys as kup.conf) -----------------------------
+# bailian or openai. A label only; name, URL and key below decide what is called.
 GALILEO_APP_MODEL_PROVIDER="bailian"
 GALILEO_APP_MODEL_NAME="qwen3.7-flash"
 # HTTPS, or HTTP to a Service in this cluster (http://<name>.<namespace>.svc.cluster.local/...).
 GALILEO_APP_MODEL_BASE_URL="ReplaceMe"
 GALILEO_APP_MODEL_API_KEY="ReplaceMe"
+# true: tell an AI gateway which chat (X-Session-ID) and agent (X-Agent-Id) sent each
+# request. Keep false when the application talks to the model provider directly.
+IMLAB_MODEL_GATEWAY_HEADERS="false"
 # Seconds per model call. qwen3.7-flash sometimes keeps reasoning without finishing; a
 # retry usually answers quickly, and normal calls took up to 46 seconds.
 GALILEO_MODEL_REQUEST_TIMEOUT="60"
@@ -58,4 +62,6 @@ GALILEO_PINECONE_NAMESPACE="bank-docs"
 GALILEO_PINECONE_TEXT_FIELD="chunk_text"
 # Initial prompt. Later changes: bash deploy/imlab/50-switch-prompt.sh
 GALILEO_SUPERVISOR_PROMPT_PROFILE="baseline"
+# qwen, openai or official: the variant of the deliberately incomplete baseline prompt.
+# It must fit the model: with the qwen text, gpt-6-luna also refuses credit card questions.
 GALILEO_BASELINE_PROMPT_VARIANT="qwen"

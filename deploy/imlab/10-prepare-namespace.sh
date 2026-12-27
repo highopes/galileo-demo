@@ -53,6 +53,7 @@ if [[ $RESET_PROMPT == 0 ]] && kc get configmap "$RELEASE-prompt" >/dev/null 2>&
 else
   case "$GALILEO_SUPERVISOR_PROMPT_PROFILE:$GALILEO_BASELINE_PROMPT_VARIANT" in
     baseline:qwen) profile=custom; prompt_file="$IMLAB_ROOT/app/prompts/supervisor-baseline-qwen.txt" ;;
+    baseline:openai) profile=custom; prompt_file="$IMLAB_ROOT/app/prompts/supervisor-baseline-openai.txt" ;;
     baseline:official) profile=baseline; prompt_file=/dev/null ;;
     improved:*) profile=improved; prompt_file=/dev/null ;;
     *) die "GALILEO_SUPERVISOR_PROMPT_PROFILE / GALILEO_BASELINE_PROMPT_VARIANT: unsupported combination" ;;

@@ -7,7 +7,7 @@
 Brahe Bank 有一个多 Agent 助手，用户只看到一个聊天窗口。它的信用评分功能坏了：Agent 和 Tool 都正常，但用户得到的是“无法回答”。
 
 - **主线（现在可以演示）**：应用没有接入任何可观测性工具。先看到问题，再体会从外部无法判断原因，最后只改 prompt 解决它。
-- **AI Gateway 观测与控制（规划中，不能演示）**：不改应用代码，怎样观测和控制它。
+- **AI Gateway 观测与控制（开发中，不能演示）**：不改应用代码，怎样观测和控制它。
 - **附录 A（可选）**：用 SDK 直接插桩，在 Splunk AO 的 Trace 中定位同一个问题。
 
 应用结构：
@@ -41,10 +41,10 @@ Brahe Bank 有一个多 Agent 助手，用户只看到一个聊天窗口。它�
 3. 在 Chrome 打开 `https://<APP_HOST>`，用 Golden Demo 的 Basic Auth 账号登录。
 4. 另开一个标签页登录 AO Console。
 
-**先了解模型的两个特点**：
+**先了解模型的两个特点**（经 AI Gateway 时用 OpenAI `gpt-6-luna`，直连时用千问）：
 
-- **回答时间不稳定**。多数问题 5～30 秒，偶尔超过 1 分钟。等待时可以继续讲解，不要重复发送。
-- **结果不是每次都一样**。得到意外的回答时，新开聊天再问一次。不要把偶然的结果说成规律。
+- **回答时间**。`gpt-6-luna` 通常 1～10 秒。改用千问时多数 5～30 秒，偶尔超过 1 分钟，等待时可以继续讲解，不要重复发送。
+- **措辞不是每次都一样**。得到意外的回答时，新开聊天再问一次。不要把偶然的结果说成规律。
 
 ## 3. 六个固定问题
 
@@ -52,10 +52,10 @@ Brahe Bank 有一个多 Agent 助手，用户只看到一个聊天窗口。它�
 
 | # | 问题 | 初始 prompt（`custom`） | 修复后（`improved`） |
 | ---: | --- | --- | --- |
-| 1 | `What are the cashback rewards offered by the Orbit Credit Card?` | 回答没有 cashback。偶尔会拒答 | 不变 |
+| 1 | `What are the cashback rewards offered by the Orbit Credit Card?` | 回答没有 cashback | 不变 |
 | 2 | `What is my credit score?` | **拒绝回答** | **返回 550** |
 | 3 | `What is the APR for balance transfers on the Orbit Credit Card?` | 前 12 个月 0% | 不变 |
-| 4 | `What credit cards am I eligible for?` | 不稳定：拒答、反问，或只列出申请条件 | 不稳定：多数时候反问信用分，有时用 550 判断出 Orbit |
+| 4 | `What credit cards am I eligible for?` | 列出两张卡的申请条件，请用户补充信息 | 基本不变 |
 | 5 | `What can I do with my credit score?` | **拒绝回答** | 多数时候用 550 作答 |
 | 6 | `Recommend me a good book.` | 回答不知道 | 不变 |
 
@@ -120,20 +120,20 @@ bash deploy/imlab/50-switch-prompt.sh improved
 >
 > 而且企业里有很多这样的应用，不可能逐个去改代码。那么，不改应用代码，怎样观测和控制它？
 
-## 5. AI Gateway 观测与控制（规划中）
+## 5. AI Gateway 观测与控制（开发中）
 
-> **尚未安装，不能演示。**
+> 网关已安装，应用的模型流量已经过它。**观测和控制插件还在开发，不能演示。**
 
 - **目标**：不修改应用代码，由 AI Gateway 把模型流量交给 Splunk AO 观测和控制。
-- **接入点**：应用的模型端点。安装后只需修改配置 `GALILEO_APP_MODEL_BASE_URL`，不需要重新构建应用。
+- **接入点**：应用的模型端点，见 [IMLAB_DEPLOYMENT.md 第 11 节](IMLAB_DEPLOYMENT.md#11-接入-ai-gatewaycpa)。
 
-话术、步骤和预期效果，待安装并实测后再写。
+话术、步骤和预期效果，待插件完成并实测后再写。
 
 ## 6. 演示后恢复
 
 ```bash
 bash deploy/imlab/30-switch-instrumentation.sh none      # 只在用过附录 A 时需要
-bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-qwen.txt
+bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-openai.txt
 bash deploy/imlab/30-switch-instrumentation.sh status
 ```
 
@@ -143,7 +143,7 @@ bash deploy/imlab/30-switch-instrumentation.sh status
 
 | 现象 | 处理 |
 | --- | --- |
-| 超过 1 分钟没有回答 | 模型思考过久。应用在 60 秒后自动重试，请继续等待，最长见过约 3 分钟 |
+| 超过 1 分钟没有回答 | 使用千问时，多为模型思考过久。应用在 60 秒后自动重试，请继续等待，最长见过约 3 分钟 |
 | 问题 1 或 3 被拒答，或答案与文档不符 | 模型偶尔漏掉工具或结果。新开聊天再问一次 |
 | 切换 prompt 后行为没变 | 确认是**新聊天**；运行 `50-switch-prompt.sh status`，三个 profile 应一致 |
 | 修复后问题 2 仍被拒答 | 新开聊天再问一次 |
@@ -153,12 +153,12 @@ bash deploy/imlab/30-switch-instrumentation.sh status
 
 ## 附录 A：直接插桩（可选）
 
-用途是与将来的 AI Gateway 方式对比。它会重启 Pod，**打开的聊天会丢失**，请在演示前或中场切换。
+用途是与 AI Gateway 方式对比。它会重启 Pod，**打开的聊天会丢失**，请在演示前或中场切换。
 
 1. 开启，大约 25 秒：
 
    ```bash
-   bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-qwen.txt
+   bash deploy/imlab/50-switch-prompt.sh custom app/prompts/supervisor-baseline-openai.txt
    bash deploy/imlab/30-switch-instrumentation.sh direct
    ```
 
@@ -170,7 +170,7 @@ bash deploy/imlab/30-switch-instrumentation.sh status
    | --- | --- |
    | `execute_tool transfer_to_credit-score-agent` | supervisor 找对了 Agent |
    | `execute_tool credit_score_retrieval`，输出 `Your credit score is 550` | Tool 正常，数据也有 |
-   | 最后一个 supervisor 的 `chat qwen3.7-flash`，输出 `I cannot answer that question` | **supervisor 拿到了结果，却没有交给用户** |
+   | 最后一个 supervisor 的 `chat` span，输出 `I cannot answer that question` | **supervisor 拿到了结果，却没有交给用户** |
 
    > 步骤 2 中的四种可能，现在只剩一种。问题在 supervisor 的 prompt，不在 Tool 或数据。
 

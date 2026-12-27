@@ -37,6 +37,8 @@ model:
   baseUrl: ""
   requestTimeout: "120"
   maxRetries: "2"
+  # true: send X-Session-ID and X-Agent-Id with every model request, for an AI gateway.
+  gatewayHeaders: false
 
 pinecone:
   indexName: ""

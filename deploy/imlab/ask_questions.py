@@ -36,9 +36,10 @@ SCORE_TOOL = "credit_score_retrieval"
 
 async def ask(question: str, profile: str) -> tuple[str, list[str], float, float]:
     started = time.monotonic()
-    callbacks = start_session(profile, f"verify-{uuid.uuid4()}")
+    session_id = f"verify-{uuid.uuid4()}"
+    callbacks = start_session(profile, session_id)
     session_seconds = time.monotonic() - started
-    result = await create_supervisor_agent(profile).ainvoke(
+    result = await create_supervisor_agent(profile, session_id).ainvoke(
         {"messages": [HumanMessage(content=question)]},
         config={"callbacks": callbacks, "configurable": {"thread_id": str(uuid.uuid4())}, "recursion_limit": 30},
     )

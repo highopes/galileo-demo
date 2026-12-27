@@ -72,6 +72,62 @@ class SettingsTests(unittest.TestCase):
                     Settings.from_env()
 
 
+class GatewayHeaderTests(unittest.TestCase):
+    """APP_MODEL_GATEWAY_HEADERS adds the chat and agent identity to the real HTTP requests."""
+
+    def tearDown(self) -> None:
+        get_settings.cache_clear()
+
+    def identity_headers(self, environment: dict[str, str]) -> dict[str, dict[str, str]]:
+        """Run every agent's own model against a stub transport; return its identity headers."""
+        from src.splunk_ao_langgraph_fsi_agent.agents import supervisor_agent
+        from src.splunk_ao_langgraph_fsi_agent.llm import create_chat_model
+
+        models = {}
+
+        def remember(component_name, *args, **kwargs):
+            models[component_name] = create_chat_model(component_name, *args, **kwargs)
+            return models[component_name]
+
+        module = "src.splunk_ao_langgraph_fsi_agent.agents."
+        get_settings.cache_clear()
+        with (
+            patch.dict(os.environ, {**VALID_ENV, "AO_INSTRUMENTATION": "none", **environment}, clear=True),
+            patch(module + "supervisor_agent.create_chat_model", remember),
+            patch(module + "credit_score_agent.create_chat_model", remember),
+            patch(module + "credit_card_information_agent.create_chat_model", remember),
+        ):
+            supervisor_agent.create_supervisor_agent("improved", "chat-1")
+        seen = {}
+        for name, model in models.items():
+            with patch("httpx.Client.send", side_effect=RuntimeError("stop")) as send:
+                with self.assertRaises(Exception):
+                    model.bind(timeout=1).with_config(max_retries=0).invoke("hello")
+            headers = send.call_args.args[0].headers
+            seen[name] = {key: headers[key] for key in ("x-session-id", "x-agent-id") if key in headers}
+        return seen
+
+    def test_no_identity_header_by_default(self) -> None:
+        for environment in ({}, {"APP_MODEL_GATEWAY_HEADERS": "false"}):
+            with self.subTest(environment=environment):
+                self.assertEqual(set(map(str, self.identity_headers(environment).values())), {"{}"})
+
+    def test_every_agent_sends_its_name_and_the_chat(self) -> None:
+        self.assertEqual(
+            self.identity_headers({"APP_MODEL_GATEWAY_HEADERS": "true"}),
+            {
+                "Supervisor": {"x-session-id": "chat-1", "x-agent-id": "brahe-bank-supervisor-agent"},
+                "Credit Card Agent": {"x-session-id": "chat-1", "x-agent-id": "credit-card-agent"},
+                "Credit Score Agent": {"x-session-id": "chat-1", "x-agent-id": "credit-score-agent"},
+            },
+        )
+
+    def test_other_values_are_rejected(self) -> None:
+        with patch.dict(os.environ, {**VALID_ENV, "APP_MODEL_GATEWAY_HEADERS": "yes"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "APP_MODEL_GATEWAY_HEADERS"):
+                Settings.from_env()
+
+
 class InstrumentationSwitchTests(unittest.TestCase):
     AO_ENV = {
         "SPLUNK_AO_CONSOLE_URL": "https://console.example.invalid",

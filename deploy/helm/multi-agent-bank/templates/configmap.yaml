@@ -11,6 +11,9 @@ data:
   APP_MODEL_BASE_URL: {{ required "model.baseUrl is required" .Values.model.baseUrl | quote }}
   MODEL_REQUEST_TIMEOUT: {{ .Values.model.requestTimeout | quote }}
   MODEL_MAX_RETRIES: {{ .Values.model.maxRetries | quote }}
+  {{- if .Values.model.gatewayHeaders }}
+  APP_MODEL_GATEWAY_HEADERS: "true"
+  {{- end }}
   PINECONE_INDEX_NAME: {{ required "pinecone.indexName is required" .Values.pinecone.indexName | quote }}
   PINECONE_NAMESPACE: {{ .Values.pinecone.namespace | quote }}
   PINECONE_TEXT_FIELD: {{ .Values.pinecone.textField | quote }}

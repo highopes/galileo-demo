@@ -44,6 +44,13 @@ def _nonnegative_int(name: str, default: str) -> int:
     return value
 
 
+def _boolean(name: str, default: str) -> bool:
+    value = os.getenv(name, default).strip().lower()
+    if value not in {"true", "false"}:
+        raise ValueError(f"{name} must be true or false")
+    return value == "true"
+
+
 @dataclass(frozen=True)
 class Settings:
     app_model_provider: str
@@ -56,12 +63,13 @@ class Settings:
     pinecone_index_name: str
     pinecone_namespace: str
     pinecone_text_field: str
+    model_gateway_headers: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
         provider = _required("APP_MODEL_PROVIDER")
-        if provider not in {"vllm", "bailian"}:
-            raise ValueError("APP_MODEL_PROVIDER must be either 'vllm' or 'bailian'")
+        if provider not in {"vllm", "bailian", "openai"}:
+            raise ValueError("APP_MODEL_PROVIDER must be 'vllm', 'bailian' or 'openai'")
         base_url = validated_model_base_url(_required("APP_MODEL_BASE_URL"))
         return cls(
             app_model_provider=provider,
@@ -74,6 +82,7 @@ class Settings:
             pinecone_index_name=_required("PINECONE_INDEX_NAME"),
             pinecone_namespace=os.getenv("PINECONE_NAMESPACE", "bank-docs").strip() or "bank-docs",
             pinecone_text_field=os.getenv("PINECONE_TEXT_FIELD", "chunk_text").strip() or "chunk_text",
+            model_gateway_headers=_boolean("APP_MODEL_GATEWAY_HEADERS", "false"),
         )
 
 

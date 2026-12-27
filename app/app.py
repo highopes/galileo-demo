@@ -31,7 +31,7 @@ async def on_chat_start() -> None:
     """
     get_settings()
     prompt_profile, _ = resolve_supervisor_prompt()
-    supervisor_agent = create_supervisor_agent(prompt_profile)
+    supervisor_agent = create_supervisor_agent(prompt_profile, cl.context.session.id)
     cl.user_session.set("supervisor_agent", supervisor_agent)
     cl.user_session.set("supervisor_prompt_profile", prompt_profile)
     cl.user_session.set("callbacks", start_session(prompt_profile, cl.context.session.id))
@@ -49,7 +49,7 @@ async def main(msg: cl.Message) -> None:
     """
     supervisor_agent = cl.user_session.get("supervisor_agent")
     if supervisor_agent is None:
-        supervisor_agent = create_supervisor_agent()
+        supervisor_agent = create_supervisor_agent(session_id=cl.context.session.id)
         cl.user_session.set("supervisor_agent", supervisor_agent)
 
     # Create a config using the current Chainlit session ID. This is linked to the memory saver in the graph
