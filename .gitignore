@@ -20,3 +20,4 @@ runtime/
 .env.*
 app/.venv/
 *.log
+.agent-context
